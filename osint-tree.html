@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OSINT://TREE — Herramientas Gratuitas</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #050810;
+  --surface: #090d1a;
+  --border: #0e2040;
+  --text: #b8cce0;
+  --text-dim: #3a5a7a;
+  --cyan: #00d4ff;
+  --green: #39ff14;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  overflow: hidden;
+  height: 100vh;
+  width: 100vw;
+  user-select: none;
+}
+
+/* Grid background */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0,212,255,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,212,255,0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Radar scan line */
+.scanline {
+  position: fixed;
+  left: 0; right: 0;
+  height: 120px;
+  background: linear-gradient(to bottom,
+    transparent,
+    rgba(0,212,255,0.04) 50%,
+    transparent);
+  animation: scanDown 8s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+  top: 50px;
+}
+@keyframes scanDown {
+  0%   { transform: translateY(-120px); }
+  100% { transform: translateY(100vh); }
+}
+
+/* Header */
+.header {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  height: 50px;
+  padding: 0 20px;
+  background: rgba(5, 8, 16, 0.92);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.logo {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cyan);
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  text-shadow: 0 0 12px rgba(0,212,255,0.5);
+}
+.logo em { color: var(--green); font-style: normal; }
+
+.search-wrap {
+  position: relative;
+  flex: 1;
+  max-width: 320px;
+}
+.search-wrap svg {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-dim);
+}
+.search-wrap input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 10px 6px 30px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search-wrap input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(0,212,255,0.08);
+}
+.search-wrap input::placeholder { color: var(--text-dim); }
+
+.header-hint {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  margin-left: auto;
+}
+.header-hint span { color: rgba(0,212,255,0.5); }
+
+.tool-count {
+  font-size: 10px;
+  color: rgba(57,255,20,0.6);
+  white-space: nowrap;
+  padding: 3px 8px;
+  border: 1px solid rgba(57,255,20,0.2);
+  border-radius: 3px;
+}
+
+/* Buttons */
+.btn-group {
+  display: flex;
+  gap: 6px;
+}
+.btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.btn:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+/* Main SVG */
+#tree-svg {
+  position: fixed;
+  top: 50px; left: 0;
+  width: 100%;
+  height: calc(100vh - 50px);
+  z-index: 1;
+  cursor: grab;
+}
+#tree-svg:active { cursor: grabbing; }
+
+/* D3 node elements */
+.node { cursor: pointer; }
+.node text {
+  font-family: 'JetBrains Mono', monospace;
+  pointer-events: none;
+}
+
+.link {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+/* Tooltip */
+#tooltip {
+  position: fixed;
+  background: var(--surface);
+  border: 1px solid var(--cyan);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 7px 12px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 200;
+  max-width: 280px;
+  box-shadow: 0 0 20px rgba(0,212,255,0.15);
+}
+#tooltip .t-name {
+  color: var(--cyan);
+  font-weight: 600;
+  margin-bottom: 3px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+#tooltip .t-desc { color: var(--text); }
+#tooltip .t-url {
+  color: var(--text-dim);
+  font-size: 10px;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
+/* Legend */
+.legend {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 100;
+  font-size: 10px;
+  color: var(--text-dim);
+  line-height: 2;
+  pointer-events: none;
+}
+.legend-item { display: flex; align-items: center; gap: 8px; }
+.l-circle { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.l-sq { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; border: 1px solid; }
+
+/* Category legend pills */
+.cat-legend {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: none;
+}
+.cat-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  color: var(--text-dim);
+}
+.cat-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Search highlight flash */
+@keyframes nodeFlash {
+  0%,100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">OSINT<em>://</em>TREE</div>
+  <div class="search-wrap">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+    </svg>
+    <input type="text" id="search" placeholder="buscar herramienta..." autocomplete="off" spellcheck="false">
+  </div>
+  <div class="btn-group">
+    <button class="btn" id="btn-expand">expandir todo</button>
+    <button class="btn" id="btn-collapse">colapsar</button>
+    <button class="btn" id="btn-reset">resetear zoom</button>
+  </div>
+  <div class="tool-count" id="tool-count">— herramientas</div>
+  <div class="header-hint"><span>·</span> click nodo = expandir <span>·</span> click herramienta = abrir</div>
+</header>
+
+<div class="scanline"></div>
+<svg id="tree-svg"></svg>
+<div id="tooltip"><div class="t-name" id="tt-name"></div><div class="t-desc" id="tt-desc"></div><div class="t-url" id="tt-url"></div></div>
+
+<div class="legend">
+  <div class="legend-item"><div class="l-circle" style="background:#00d4ff;box-shadow:0 0 6px #00d4ff"></div> Raíz</div>
+  <div class="legend-item"><div class="l-circle" style="background:transparent;border:1.5px solid #00d4ff"></div> Categoría (expandir)</div>
+  <div class="legend-item"><div class="l-sq" style="border-color:#39ff14"></div> Herramienta (abrir URL)</div>
+</div>
+
+<script>
+// ========================================================
+// PALETTE DE CATEGORÍAS
+// ========================================================
+const CAT_COLORS = {
+  "Redes Sociales":       "#ff6b9d",
+  "Dominios & DNS":       "#00d4ff",
+  "Email":                "#ffd166",
+  "IPs & Redes":          "#06d6a0",
+  "Personas":             "#a78bfa",
+  "Imágenes & Media":     "#fb923c",
+  "Geolocalización":      "#34d399",
+  "Código & Repos":       "#60a5fa",
+  "Threat Intel":         "#f87171",
+  "Documentos":           "#c084fc",
+  "Frameworks":           "#facc15",
+  "Buscadores OSINT":     "#38bdf8",
+};
+
+// ========================================================
+// DATOS DE HERRAMIENTAS
+// ========================================================
+const RAW = {
+  name: "OSINT Framework",
+  children: [
+    {
+      name: "Redes Sociales",
+      children: [
+        { name: "Usuarios",
+          children: [
+            { name: "Sherlock",        url: "https://github.com/sherlock-project/sherlock", desc: "Busca un username en más de 300 redes y plataformas" },
+            { name: "Maigret",         url: "https://github.com/soxoj/maigret",             desc: "Evolución de Sherlock con análisis avanzado de perfiles" },
+            { name: "WhatsMyName",     url: "https://whatsmyname.app/",                      desc: "Buscador de usernames en múltiples plataformas (web)" },
+            { name: "Social Analyzer", url: "https://github.com/qeeqbox/social-analyzer",   desc: "Análisis y rastreo de perfiles con scoring de confianza" },
+          ]
+        },
+        { name: "Twitter / X",
+          children: [
+            { name: "Twint",    url: "https://github.com/twintproject/twint", desc: "Scraper avanzado de Twitter sin requerir API key" },
+            { name: "Nitter",   url: "https://nitter.net/",                   desc: "Frontend alternativo de X para OSINT sin tracking" },
+          ]
+        },
+        { name: "Instagram",
+          children: [
+            { name: "Osintgram",   url: "https://github.com/Datalux/Osintgram",     desc: "Recolecta info de perfiles públicos de Instagram" },
+            { name: "Instaloader", url: "https://instaloader.github.io/",            desc: "Descarga posts, metadatos, historias y seguidores" },
+          ]
+        },
+        { name: "Google / Gmail",
+          children: [
+            { name: "GHunt", url: "https://github.com/mxrch/GHunt", desc: "OSINT sobre cuentas de Google vía email o GAIA ID" },
+          ]
+        },
+        { name: "LinkedIn",
+          children: [
+            { name: "linkedin2username", url: "https://github.com/initstring/linkedin2username", desc: "Genera listas de usernames desde perfiles de empresa" },
+            { name: "CrossLinked",       url: "https://github.com/m8r0wn/CrossLinked",          desc: "Enum de empleados en LinkedIn por nombre de empresa" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Dominios & DNS",
+      children: [
+        { name: "Subdominios",
+          children: [
+            { name: "Amass",        url: "https://github.com/owasp-amass/amass",                desc: "Enumeración exhaustiva de subdominios y ASNs (OWASP)" },
+            { name: "Subfinder",    url: "https://github.com/projectdiscovery/subfinder",       desc: "Enumeración pasiva rápida de subdominios" },
+            { name: "Assetfinder", url: "https://github.com/tomnomnom/assetfinder",             desc: "Descubre dominios y subdominios asociados a un dominio" },
+            { name: "crt.sh",       url: "https://crt.sh/",                                     desc: "Busca subdominios vía logs de transparencia SSL/TLS" },
+          ]
+        },
+        { name: "WHOIS & Registros",
+          children: [
+            { name: "DomainTools WHOIS", url: "https://whois.domaintools.com/", desc: "WHOIS con historial completo de registros" },
+            { name: "ARIN Search",       url: "https://search.arin.net/",        desc: "Base de datos de IPs y ASNs norteamericanos" },
+            { name: "RDAP Client",       url: "https://client.rdap.org/",        desc: "Protocolo RDAP estándar para consultas de dominio" },
+          ]
+        },
+        { name: "Análisis DNS",
+          children: [
+            { name: "DNSDumpster",    url: "https://dnsdumpster.com/",          desc: "Mapeo completo de infraestructura DNS de un dominio" },
+            { name: "MXToolbox",      url: "https://mxtoolbox.com/",            desc: "Diagnóstico DNS, MX, SPF, DKIM, DMARC, Blacklists" },
+            { name: "SecurityTrails", url: "https://securitytrails.com/",       desc: "Historial DNS e inteligencia de dominios (tier gratis)" },
+            { name: "ViewDNS.info",   url: "https://viewdns.info/",             desc: "Suite de herramientas DNS en un solo portal" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Email",
+      children: [
+        { name: "Verificación",
+          children: [
+            { name: "Holehe",     url: "https://github.com/megadose/holehe", desc: "Verifica en qué servicios está registrado un email" },
+            { name: "Hunter.io",  url: "https://hunter.io/",                  desc: "Encuentra y verifica emails corporativos de un dominio" },
+            { name: "EmailRep",   url: "https://emailrep.io/",                desc: "Reputación y metadatos de una dirección de email" },
+          ]
+        },
+        { name: "Brechas de Datos",
+          children: [
+            { name: "Have I Been Pwned", url: "https://haveibeenpwned.com/", desc: "Comprueba si un email apareció en filtraciones" },
+            { name: "h8mail",            url: "https://github.com/khast3x/h8mail", desc: "Busca emails en brechas locales y mediante APIs" },
+            { name: "LeakCheck",         url: "https://leakcheck.io/",             desc: "Motor de búsqueda de credenciales filtradas" },
+          ]
+        },
+        { name: "Recolección",
+          children: [
+            { name: "theHarvester", url: "https://github.com/laramies/theHarvester", desc: "Recolecta emails, hosts y nombres desde fuentes OSINT" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "IPs & Redes",
+      children: [
+        { name: "Motores IoT",
+          children: [
+            { name: "Shodan",   url: "https://shodan.io/",          desc: "El motor de búsqueda de dispositivos conectados a internet" },
+            { name: "Censys",   url: "https://censys.io/",          desc: "Búsqueda de infraestructura expuesta en internet" },
+            { name: "ZoomEye",  url: "https://www.zoomeye.org/",    desc: "Cyberspace search engine (alternativa china a Shodan)" },
+            { name: "FOFA",     url: "https://en.fofa.info/",       desc: "Motor de reconocimiento de activos en red" },
+          ]
+        },
+        { name: "Análisis de IP",
+          children: [
+            { name: "AbuseIPDB", url: "https://www.abuseipdb.com/",    desc: "Base de datos colaborativa de IPs maliciosas" },
+            { name: "IPInfo",    url: "https://ipinfo.io/",             desc: "Geolocalización, ASN y datos de operador" },
+            { name: "GreyNoise", url: "https://viz.greynoise.io/",      desc: "Contexto de ruido de internet para clasificar IPs" },
+            { name: "BGP.he.net",url: "https://bgp.he.net/",           desc: "Datos de routing BGP, ASNs y prefijos" },
+          ]
+        },
+        { name: "URLs & Web",
+          children: [
+            { name: "URLScan.io", url: "https://urlscan.io/",    desc: "Sandbox para analizar URLs, peticiones y recursos web" },
+            { name: "VirusTotal", url: "https://virustotal.com/", desc: "Análisis de URLs, IPs, dominios y archivos" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Personas",
+      children: [
+        { name: "Búsqueda General",
+          children: [
+            { name: "WebMii",            url: "https://webmii.com/",                 desc: "Agrega información pública sobre una persona" },
+            { name: "FastPeopleSearch",  url: "https://www.fastpeoplesearch.com/",   desc: "Directorio de personas con datos públicos (EE.UU.)" },
+            { name: "TruePeopleSearch",  url: "https://www.truepeoplesearch.com/",   desc: "Búsqueda de personas por nombre, teléfono o dirección" },
+          ]
+        },
+        { name: "Teléfonos",
+          children: [
+            { name: "PhoneInfoga", url: "https://github.com/sundowndev/phoneinfoga", desc: "Recolección avanzada de info sobre números de teléfono" },
+            { name: "NumLookup",   url: "https://www.numlookup.com/",                desc: "Lookup gratuito de número telefónico" },
+            { name: "CallerID Test",url: "https://calleridtest.com/",               desc: "Identifica el propietario de un número de teléfono" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Imágenes & Media",
+      children: [
+        { name: "Búsqueda Inversa",
+          children: [
+            { name: "TinEye",       url: "https://tineye.com/",              desc: "Búsqueda inversa de imágenes con historial de apariciones" },
+            { name: "Google Images",url: "https://images.google.com/",       desc: "Búsqueda inversa de Google por imagen" },
+            { name: "Yandex Images",url: "https://yandex.com/images/",       desc: "Búsqueda inversa muy efectiva con rostros" },
+            { name: "PimEyes",      url: "https://pimeyes.com/",             desc: "Motor de búsqueda facial en internet (tier gratis limitado)" },
+          ]
+        },
+        { name: "Metadatos EXIF",
+          children: [
+            { name: "ExifTool",        url: "https://exiftool.org/",                 desc: "Extrae metadatos de imágenes, videos y documentos" },
+            { name: "Jeffrey's Exif",  url: "http://exif.regex.info/exif.cgi",       desc: "Visor web de datos EXIF de imágenes" },
+            { name: "FotoForensics",   url: "https://fotoforensics.com/",            desc: "Análisis forense: ELA, metadatos, histograma" },
+          ]
+        },
+        { name: "Verificación de Video",
+          children: [
+            { name: "InVID Plugin",    url: "https://www.invid-project.eu/tools-and-services/invid-verification-plugin/", desc: "Verificación de vídeos virales en redes sociales" },
+            { name: "YouTube Metadata",url: "https://mattw.io/youtube-metadata/",    desc: "Extrae metadatos completos de vídeos de YouTube" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Geolocalización",
+      children: [
+        { name: "Mapas & Satélite",
+          children: [
+            { name: "Google Maps",    url: "https://maps.google.com/",         desc: "Mapas, Street View, vistas aéreas e historial" },
+            { name: "Wikimapia",      url: "https://wikimapia.org/",           desc: "OpenStreetMap con anotaciones geográficas colaborativas" },
+            { name: "Overpass Turbo", url: "https://overpass-turbo.eu/",       desc: "Query avanzada sobre datos OpenStreetMap" },
+            { name: "Copernicus EMS", url: "https://emergency.copernicus.eu/", desc: "Imágenes satelitales de emergencias de la ESA" },
+          ]
+        },
+        { name: "Análisis de Fotos",
+          children: [
+            { name: "SunCalc", url: "https://suncalc.org/", desc: "Calcula posición del sol para geolocalizar foto por sombras" },
+            { name: "GeoSpy",  url: "https://geospy.ai/",   desc: "Geolocalización de fotos con inteligencia artificial" },
+          ]
+        },
+        { name: "Transportes",
+          children: [
+            { name: "FlightAware",    url: "https://flightaware.com/",          desc: "Rastreo en tiempo real de vuelos" },
+            { name: "MarineTraffic",  url: "https://www.marinetraffic.com/",    desc: "Seguimiento de barcos en tiempo real (AIS)" },
+            { name: "ADS-B Exchange", url: "https://www.adsbexchange.com/",     desc: "Tracking de aeronaves sin filtros gubernamentales" },
+            { name: "Flightradar24",  url: "https://www.flightradar24.com/",    desc: "Radar de vuelos global en tiempo real" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Código & Repos",
+      children: [
+        { name: "GitHub OSINT",
+          children: [
+            { name: "GitHub Search",  url: "https://github.com/search",                    desc: "Búsqueda avanzada en repositorios públicos de GitHub" },
+            { name: "GitDorker",      url: "https://github.com/obheda12/GitDorker",        desc: "Busca secretos y datos sensibles con GitHub dorks" },
+            { name: "Grep.app",       url: "https://grep.app/",                            desc: "Búsqueda regex en millones de repos públicos" },
+          ]
+        },
+        { name: "Secretos & Leaks",
+          children: [
+            { name: "TruffleHog",  url: "https://github.com/trufflesecurity/trufflehog", desc: "Detecta credenciales y secretos en repos y archivos" },
+            { name: "Gitleaks",    url: "https://github.com/gitleaks/gitleaks",           desc: "Escanea repositorios buscando secretos hardcoded" },
+            { name: "GitRob",      url: "https://github.com/michenriksen/gitrob",         desc: "Reconocimiento de organización en GitHub" },
+          ]
+        },
+        { name: "Pastebins",
+          children: [
+            { name: "psbdmp.ws",   url: "https://psbdmp.ws/",    desc: "Buscador en dumps históricos de Pastebin" },
+            { name: "pastes.io",   url: "https://pastes.io/",    desc: "Búsqueda en múltiples sitios de pastes" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Threat Intel",
+      children: [
+        { name: "Análisis de Malware",
+          children: [
+            { name: "VirusTotal",       url: "https://virustotal.com/",          desc: "Análisis multi-motor de archivos, URLs e IPs" },
+            { name: "Any.run",          url: "https://any.run/",                 desc: "Sandbox interactivo de malware (tier gratis disponible)" },
+            { name: "Hybrid Analysis",  url: "https://hybrid-analysis.com/",    desc: "Análisis dinámico y estático de malware gratuito" },
+            { name: "MalwareBazaar",    url: "https://bazaar.abuse.ch/",        desc: "Base de datos abierta de muestras de malware" },
+          ]
+        },
+        { name: "Feeds & IOCs",
+          children: [
+            { name: "OTX AlienVault", url: "https://otx.alienvault.com/",   desc: "Plataforma abierta de compartición de IOCs" },
+            { name: "ThreatFox",      url: "https://threatfox.abuse.ch/",   desc: "Base de datos de indicadores de compromiso" },
+            { name: "URLhaus",        url: "https://urlhaus.abuse.ch/",     desc: "URLs maliciosas compartidas por la comunidad" },
+          ]
+        },
+        { name: "Reputación & Red",
+          children: [
+            { name: "AbuseIPDB",  url: "https://www.abuseipdb.com/",  desc: "Reputación de IPs con reportes comunitarios" },
+            { name: "Pulsedive",  url: "https://pulsedive.com/",      desc: "Threat intelligence con enriquecimiento de IOCs" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Documentos",
+      children: [
+        { name: "Metadatos",
+          children: [
+            { name: "Metagoofil",    url: "https://github.com/laramies/metagoofil", desc: "Extrae metadatos de docs públicos de un dominio objetivo" },
+            { name: "ExifTool",      url: "https://exiftool.org/",                   desc: "Lee y edita metadatos de cualquier tipo de archivo" },
+            { name: "FOCA",          url: "https://github.com/ElevenPaths/FOCA",    desc: "Análisis de metadatos en documentos (app Windows)" },
+          ]
+        },
+        { name: "Búsqueda de Docs",
+          children: [
+            { name: "Google GHDB",    url: "https://www.exploit-db.com/google-hacking-database", desc: "Base de datos de Google Hacking dorks" },
+            { name: "PublicWWW",      url: "https://publicwww.com/",                              desc: "Busca en código fuente de millones de sitios web" },
+          ]
+        },
+        { name: "Archivos Web",
+          children: [
+            { name: "Wayback Machine", url: "https://web.archive.org/",  desc: "Versiones archivadas históricas de cualquier web" },
+            { name: "CachedView",      url: "https://cachedview.nl/",     desc: "Ver caché de páginas en Google y Bing" },
+            { name: "timetravel.mementoweb.org", url: "https://timetravel.mementoweb.org/", desc: "Agrega múltiples archivos web en una sola búsqueda" },
+          ]
+        },
+      ]
+    },
+    {
+      name: "Frameworks",
+      children: [
+        { name: "Maltego CE",   url: "https://www.maltego.com/downloads/",              desc: "Visualización gráfica de relaciones OSINT (versión gratis)" },
+        { name: "Spiderfoot",   url: "https://github.com/smicallef/spiderfoot",         desc: "Automatiza +200 fuentes OSINT con interfaz web incluida" },
+        { name: "Recon-ng",     url: "https://github.com/lanmaster53/recon-ng",         desc: "Framework modular de reconocimiento (estilo Metasploit)" },
+        { name: "theHarvester", url: "https://github.com/laramies/theHarvester",       desc: "Recolección multi-fuente de emails, IPs y nombres de host" },
+        { name: "IntelOwl",     url: "https://github.com/intelowlproject/IntelOwl",    desc: "Plataforma centralizada de análisis de inteligencia" },
+        { name: "Datasploit",   url: "https://github.com/DataSploit/datasploit",       desc: "Framework de recolección y correlación OSINT automatizado" },
+      ]
+    },
+    {
+      name: "Buscadores OSINT",
+      children: [
+        { name: "Shodan",        url: "https://shodan.io/",          desc: "Dispositivos conectados a internet" },
+        { name: "Censys",        url: "https://censys.io/",          desc: "Infraestructura de internet expuesta" },
+        { name: "ZoomEye",       url: "https://www.zoomeye.org/",    desc: "Cyberspace search engine chino" },
+        { name: "Grep.app",      url: "https://grep.app/",           desc: "Búsqueda en código fuente de GitHub" },
+        { name: "PublicWWW",     url: "https://publicwww.com/",      desc: "Búsqueda en código fuente de webs" },
+        { name: "GHDB",          url: "https://www.exploit-db.com/google-hacking-database", desc: "Google Hacking Database" },
+        { name: "Wayback Machine",url:"https://web.archive.org/",    desc: "Archivo histórico de internet" },
+        { name: "psbdmp.ws",     url: "https://psbdmp.ws/",          desc: "Buscador en Pastebin dumps" },
+      ]
+    },
+  ]
+};
+
+// ========================================================
+// ASIGNAR COLORES RECURSIVAMENTE
+// ========================================================
+function assignColors(node, color) {
+  if (!color && CAT_COLORS[node.name]) color = CAT_COLORS[node.name];
+  node._color = color || "#00d4ff";
+  if (node.children) node.children.forEach(c => assignColors(c, color));
+}
+assignColors(RAW, null);
+
+// Count leaf nodes
+function countLeaves(n) {
+  if (!n.children || n.children.length === 0) return 1;
+  return n.children.reduce((s, c) => s + countLeaves(c), 0);
+}
+const totalTools = countLeaves(RAW);
+document.getElementById('tool-count').textContent = totalTools + ' herramientas';
+
+// ========================================================
+// D3 SETUP
+// ========================================================
+const W = window.innerWidth;
+const H = window.innerHeight - 50;
+
+const svg = d3.select('#tree-svg')
+  .attr('width', W)
+  .attr('height', H);
+
+const gMain = svg.append('g');
+
+// Zoom & pan
+const zoomer = d3.zoom()
+  .scaleExtent([0.15, 4])
+  .on('zoom', e => gMain.attr('transform', e.transform));
+
+svg.call(zoomer);
+
+// Initial transform
+const initTransform = d3.zoomIdentity.translate(120, H / 2);
+svg.call(zoomer.transform, initTransform);
+
+// Tree layout (horizontal)
+const TREE = d3.tree().nodeSize([24, 230]);
+
+// Root hierarchy
+let root = d3.hierarchy(RAW, d => d.children);
+root.x0 = 0;
+root.y0 = 0;
+
+// Collapse all below level 1
+function collapseAll(d) {
+  if (d.children) {
+    d._children = d.children;
+    d._children.forEach(collapseAll);
+    d.children = null;
+  }
+}
+root.children.forEach(collapseAll);
+
+let uid = 0;
+
+// ========================================================
+// DIAGONAL PATH
+// ========================================================
+function diagonal(s, d) {
+  return `M${s.y},${s.x}C${(s.y+d.y)/2},${s.x} ${(s.y+d.y)/2},${d.x} ${d.y},${d.x}`;
+}
+
+// ========================================================
+// UPDATE FUNCTION
+// ========================================================
+function update(source) {
+  const treeData = TREE(root);
+  const nodes = treeData.descendants();
+  const links = treeData.links();
+
+  // ---- NODES ----
+  const node = gMain.selectAll('g.node')
+    .data(nodes, d => d.id || (d.id = ++uid));
+
+  const nodeEnter = node.enter().append('g')
+    .attr('class', 'node')
+    .attr('transform', () => `translate(${source.y0 || 0},${source.x0 || 0})`)
+    .style('opacity', 0)
+    .on('click', (event, d) => {
+      const isLeaf = !d.children && !d._children;
+      if (isLeaf && d.data.url) {
+        window.open(d.data.url, '_blank');
+      } else {
+        if (d.children) { d._children = d.children; d.children = null; }
+        else             { d.children = d._children; d._children = null; }
+        update(d);
+      }
+    })
+    .on('mouseover', (event, d) => {
+      const tt = document.getElementById('tooltip');
+      document.getElementById('tt-name').textContent = d.data.name;
+      document.getElementById('tt-desc').textContent = d.data.desc || (d.data.url ? '' : 'Click para expandir');
+      document.getElementById('tt-url').textContent = d.data.url || '';
+      tt.style.opacity = '1';
+      tt.style.left = (event.clientX + 14) + 'px';
+      tt.style.top  = (event.clientY - 10) + 'px';
+    })
+    .on('mousemove', event => {
+      const tt = document.getElementById('tooltip');
+      tt.style.left = (event.clientX + 14) + 'px';
+      tt.style.top  = (event.clientY - 10) + 'px';
+    })
+    .on('mouseout', () => {
+      document.getElementById('tooltip').style.opacity = '0';
+    });
+
+  // Draw shapes
+  nodeEnter.each(function(d) {
+    const g = d3.select(this);
+    const c = d.data._color || '#00d4ff';
+    const isLeaf = !d.children && !d._children && d.data.url;
+    const isRoot = d.depth === 0;
+
+    if (isRoot) {
+      g.append('circle')
+        .attr('r', 11)
+        .attr('fill', c)
+        .attr('stroke', 'none')
+        .style('filter', `drop-shadow(0 0 10px ${c}80)`);
+    } else if (isLeaf) {
+      g.append('rect')
+        .attr('x', -5).attr('y', -5)
+        .attr('width', 10).attr('height', 10)
+        .attr('rx', 2)
+        .attr('fill', '#080e1c')
+        .attr('stroke', c)
+        .attr('stroke-width', 1.5)
+        .style('transition', 'filter 0.15s')
+        .on('mouseover', function() { d3.select(this).style('filter', `drop-shadow(0 0 5px ${c})`); })
+        .on('mouseout',  function() { d3.select(this).style('filter', 'none'); });
+    } else {
+      g.append('circle')
+        .attr('r', d.depth === 1 ? 7 : 5)
+        .attr('fill', d._children ? c : '#080e1c')
+        .attr('stroke', c)
+        .attr('stroke-width', 1.5)
+        .style('filter', d._children ? `drop-shadow(0 0 4px ${c}60)` : 'none');
+    }
+  });
+
+  // Labels
+  nodeEnter.append('text')
+    .attr('dy', '0.35em')
+    .attr('x', d => {
+      if (d.depth === 0) return 17;
+      const isLeaf = !d.children && !d._children;
+      return isLeaf ? 11 : -(d.depth === 1 ? 12 : 10);
+    })
+    .attr('text-anchor', d => {
+      if (d.depth === 0) return 'start';
+      const isLeaf = !d.children && !d._children;
+      return isLeaf ? 'start' : 'end';
+    })
+    .style('font-size', d => d.depth === 0 ? '13px' : d.depth === 1 ? '11.5px' : '10.5px')
+    .style('font-weight', d => d.depth <= 1 ? '500' : '400')
+    .style('fill', d => {
+      const isLeaf = !d.children && !d._children;
+      if (d.depth === 0) return '#00d4ff';
+      if (isLeaf) return '#8dbe8d';
+      return d.data._color || '#c8d8e8';
+    })
+    .style('cursor', d => (d.data.url && !d.children && !d._children) ? 'pointer' : 'default')
+    .text(d => d.data.name);
+
+  // MERGE & TRANSITION
+  const nodeUpdate = nodeEnter.merge(node);
+  nodeUpdate.transition().duration(420).ease(d3.easeCubicOut)
+    .attr('transform', d => `translate(${d.y},${d.x})`)
+    .style('opacity', 1);
+
+  // Update circle fill on toggle
+  nodeUpdate.select('circle')
+    .transition().duration(420)
+    .attr('fill', d => {
+      if (d.depth === 0) return d.data._color || '#00d4ff';
+      return d._children ? (d.data._color || '#00d4ff') : '#080e1c';
+    })
+    .style('filter', d => {
+      const c = d.data._color || '#00d4ff';
+      if (d.depth === 0) return `drop-shadow(0 0 10px ${c}80)`;
+      return d._children ? `drop-shadow(0 0 4px ${c}60)` : 'none';
+    });
+
+  // EXIT
+  node.exit().transition().duration(420).ease(d3.easeCubicIn)
+    .attr('transform', () => `translate(${source.y},${source.x})`)
+    .style('opacity', 0)
+    .remove();
+
+  // ---- LINKS ----
+  const link = gMain.selectAll('path.link')
+    .data(links, d => d.target.id);
+
+  const linkEnter = link.enter().insert('path', 'g')
+    .attr('class', 'link')
+    .attr('d', () => {
+      const o = { x: source.x0 || 0, y: source.y0 || 0 };
+      return diagonal(o, o);
+    })
+    .attr('stroke', d => d.target.data._color || '#00d4ff')
+    .attr('stroke-opacity', 0);
+
+  linkEnter.merge(link)
+    .transition().duration(420).ease(d3.easeCubicOut)
+    .attr('d', d => diagonal(d.source, d.target))
+    .attr('stroke-opacity', 0.35);
+
+  link.exit()
+    .transition().duration(420).ease(d3.easeCubicIn)
+    .attr('d', () => {
+      const o = { x: source.x, y: source.y };
+      return diagonal(o, o);
+    })
+    .attr('stroke-opacity', 0)
+    .remove();
+
+  // Store positions
+  nodes.forEach(d => { d.x0 = d.x; d.y0 = d.y; });
+}
+
+update(root);
+
+// ========================================================
+// SEARCH
+// ========================================================
+let searchTimer = null;
+document.getElementById('search').addEventListener('input', function() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const q = this.value.toLowerCase().trim();
+    gMain.selectAll('g.node')
+      .style('opacity', d => {
+        if (!q) return 1;
+        return d.data.name.toLowerCase().includes(q) ? 1 : 0.1;
+      });
+    gMain.selectAll('path.link')
+      .attr('stroke-opacity', q ? 0.08 : 0.35);
+  }, 120);
+});
+
+// ========================================================
+// BUTTONS
+// ========================================================
+function expandAll(d) {
+  if (d._children) { d.children = d._children; d._children = null; }
+  if (d.children) d.children.forEach(expandAll);
+}
+document.getElementById('btn-expand').addEventListener('click', () => {
+  expandAll(root);
+  update(root);
+});
+
+document.getElementById('btn-collapse').addEventListener('click', () => {
+  root.children.forEach(collapseAll);
+  update(root);
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  svg.transition().duration(500)
+    .call(zoomer.transform, initTransform);
+});
+
+// ========================================================
+// RESIZE
+// ========================================================
+window.addEventListener('resize', () => {
+  svg.attr('width', window.innerWidth).attr('height', window.innerHeight - 50);
+});
+
+// Category legend (bottom right)
+const catLegend = document.createElement('div');
+catLegend.className = 'cat-legend';
+Object.entries(CAT_COLORS).forEach(([name, color]) => {
+  const pill = document.createElement('div');
+  pill.className = 'cat-pill';
+  pill.innerHTML = `<div class="cat-dot" style="background:${color};box-shadow:0 0 4px ${color}60"></div>${name}`;
+  catLegend.appendChild(pill);
+});
+document.body.appendChild(catLegend);
+</script>
+</body>
+</html>
