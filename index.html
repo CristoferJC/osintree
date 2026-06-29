@@ -23,8 +23,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: 'JetBrains Mono', monospace;
-  overflow: hidden;
-  height: 100vh;
+  overflow: auto;
+  min-height: 100vh;
   width: 100vw;
   user-select: none;
 }
@@ -89,7 +89,7 @@ body::after {
 .search-wrap {
   position: relative;
   flex: 1;
-  max-width: 320px;
+  max-width: 100%;
 }
 .search-wrap svg {
   position: absolute;
@@ -256,6 +256,16 @@ body::after {
 @keyframes nodeFlash {
   0%,100% { opacity: 1; }
   50% { opacity: 0.3; }
+}
+
+@media (max-width: 600px) {
+  .logo {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+  }
+  .tool-count {
+    margin-top: 4px;
+  }
 }
 </style>
 </head>
@@ -600,7 +610,73 @@ const RAW = {
         { name: "psbdmp.ws",     url: "https://psbdmp.ws/",          desc: "Buscador en Pastebin dumps" },
       ]
     },
-  ]
+  
+    {
+      name: "Criptomonedas & Blockchain",
+      children: [
+        {
+          name: "Exploradores",
+          children: [
+            { name: "Etherscan", url: "https://etherscan.io", tier: "Gratis", desc: "Explorador principal de la blockchain de Ethereum" },
+            { name: "Blockchain.com Explorer", url: "https://www.blockchain.com/explorer", tier: "Gratis", desc: "Explorador clásico para Bitcoin y otras cadenas" },
+            { name: "Blockchair", url: "https://blockchair.com/", tier: "Gratis", desc: "Explorador multi‑cadena con filtros avanzados" }
+          ]
+        },
+        {
+          name: "Análisis & trazado",
+          children: [
+            { name: "Breadcrumbs", url: "https://breadcrumbs.app/", tier: "Freemium / Pago", desc: "Visualiza rutas de transacciones y clusters de wallets" },
+            { name: "Arkham", url: "https://www.arkhamintelligence.com/", tier: "Freemium / Pago", desc: "Analítica avanzada para mapear entidades y actividad on‑chain" }
+          ]
+        },
+        {
+          name: "Guías & metodología",
+          children: [
+            { name: "OSINT Bible — Blockchain", url: "https://frangelbarrera-osint-bible.mintlify.app/advanced/blockchain-crypto", tier: "Gratis", desc: "Guía práctica para trazado de transacciones y análisis de wallets" },
+            { name: "Crypto Tracing Tools Guide", url: "https://intelligencenotes.com/08-Guides--and--Manuals/Crypto-Tracing-Tools-Guide", tier: "Gratis", desc: "Resumen de herramientas OSINT centradas en criptomonedas" }
+          ]
+        }
+      ]
+    },
+    {
+      name: "Dark Web & TOR",
+      children: [
+        {
+          name: "Buscadores .onion",
+          children: [
+            { name: "Ahmia", url: "https://ahmia.fi/", tier: "Gratis", desc: "Buscador de servicios .onion indexados públicamente" },
+            { name: "DarkSearch", url: "https://darksearch.io/", tier: "Gratis", desc: "Motor de búsqueda para contenido de la dark web" }
+          ]
+        },
+        {
+          name: "Crawlers & análisis",
+          children: [
+            { name: "Onionscan", url: "https://github.com/s-rah/onionscan", tier: "Gratis", desc: "Escáner de servicios .onion para encontrar fugas" },
+            { name: "TorBot", url: "https://github.com/DedSecInside/TorBot", tier: "Gratis", desc: "Crawler para recopilar y analizar contenido en la dark web" }
+          ]
+        }
+      ]
+    },
+    {
+      name: "Formación & Recursos",
+      children: [
+        {
+          name: "Guías OSINT",
+          children: [
+            { name: "Bellingcat OSINT", url: "https://www.bellingcat.com/resources/", tier: "Gratis", desc: "Tutoriales y guías prácticas de OSINT" },
+            { name: "OSINT Newsletter Tools", url: "https://tools.osintnewsletter.com/", tier: "Gratis", desc: "Directorio actualizado de herramientas OSINT por categoría" }
+          ]
+        },
+        {
+          name: "Cursos & comunidad",
+          children: [
+            { name: "Hack The Box Academy", url: "https://academy.hackthebox.com/", tier: "Freemium / Pago", desc: "Rutas de aprendizaje con módulos dedicados a OSINT" },
+            { name: "Simply Cyber", url: "https://simplycyber.io/", tier: "Gratis", desc: "Recursos sobre OSINT y ciberseguridad" }
+          ]
+        }
+      ]
+    }
+]
 };
 
 // ========================================================
@@ -700,7 +776,10 @@ function update(source) {
     .on('mouseover', (event, d) => {
       const tt = document.getElementById('tooltip');
       document.getElementById('tt-name').textContent = d.data.name;
-      document.getElementById('tt-desc').textContent = d.data.desc || (d.data.url ? '' : 'Click para expandir');
+      const tier = d.data.tier ? `Tipo: ${d.data.tier}` : '';
+      const desc = d.data.desc || (d.data.url ? '' : 'Click para expandir');
+
+      document.getElementById('tt-desc').textContent = [desc, tier].filter(Boolean).join(' · ');
       document.getElementById('tt-url').textContent = d.data.url || '';
       tt.style.opacity = '1';
       tt.style.left = (event.clientX + 14) + 'px';
